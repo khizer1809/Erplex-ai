@@ -1,5 +1,8 @@
 # Ask your ERP: a metadata-RAG chatbot that turns questions into safe SQL
 
+[![tests](https://github.com/khizer1809/Erplex-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/khizer1809/Erplex-ai/actions/workflows/tests.yml)
+· [Changelog](CHANGELOG.md)
+
 Users ask for reports in plain English. The system finds the relevant parts of the database schema, has an LLM write
 one SQL query, checks that query in code, runs it read-only as the signed-in user, and returns a table with a short
 summary. Follow-up messages ("only last week", "also add the city") change the same report.
