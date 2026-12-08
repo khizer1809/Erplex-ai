@@ -1,0 +1,158 @@
+{
+ "p.referred_by": [
+  [
+   "robin@example.com",
+   40
+  ],
+  [
+   "casey@example.com",
+   25
+  ],
+  [
+   "nadia@example.com",
+   10
+  ]
+ ],
+ "p.account_manager": [
+  [
+   "alex@example.com",
+   90
+  ],
+  [
+   "dana@example.com",
+   70
+  ],
+  [
+   "harold@example.com",
+   50
+  ],
+  [
+   "harper@example.com",
+   30
+  ]
+ ],
+ "p.city": [
+  [
+   "Riverton",
+   120
+  ],
+  [
+   "Lakeside",
+   80
+  ],
+  [
+   "Greenfield",
+   40
+  ],
+  [
+   "Hillview",
+   20
+  ]
+ ],
+ "p.type_of_main_segment1": [
+  [
+   "Catering",
+   90
+  ],
+  [
+   "Security Systems",
+   60
+  ],
+  [
+   "Security",
+   30
+  ],
+  [
+   "Printing",
+   50
+  ],
+  [
+   "Cleaning",
+   25
+  ],
+  [
+   "Outdoor Lighting",
+   20
+  ],
+  [
+   "Indoor Lighting",
+   18
+  ],
+  [
+   "Front Desk",
+   5
+  ],
+  [
+   "Event Organiser",
+   40
+  ]
+ ],
+ "p.lead_source": [
+  [
+   "Website",
+   60
+  ],
+  [
+   "Referral",
+   40
+  ],
+  [
+   "Google",
+   30
+  ],
+  [
+   "Organisers_Agencies",
+   10
+  ],
+  [
+   "EO owned Projects",
+   8
+  ]
+ ],
+ "p.referral_type": [
+  [
+   "Event Organisers",
+   30
+  ],
+  [
+   "Partner Directory",
+   20
+  ],
+  [
+   "User",
+   10
+  ],
+  [
+   "Test_Agents1",
+   2
+  ]
+ ],
+ "tabCall Status Partner Directory Mod Tracker.modified_by1": [
+  [
+   "alex@example.com",
+   500
+  ],
+  [
+   "dana@example.com",
+   400
+  ],
+  [
+   "harold@example.com",
+   300
+  ],
+  [
+   "harper@example.com",
+   200
+  ]
+ ],
+ "tabProject.project_name": [
+  [
+   "Sample Project A",
+   3
+  ],
+  [
+   "Sample Project B",
+   2
+  ]
+ ]
+}

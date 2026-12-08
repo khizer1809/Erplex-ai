@@ -1,0 +1,140 @@
+<div id="rag-root">
+  <aside id="rag-side">
+    <div class="rag-brand"><b>Assistant</b><button id="rag-search-btn" type="button" aria-label="Search chats" title="Search chats"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>
+    <input id="rag-search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" hidden>
+    <nav id="rag-nav">
+      <button id="rag-new" class="rag-nav" type="button" title="New chat (Alt+N)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M9 15l1-4 8-8 3 3-8 8z"/></svg><span>New chat</span><kbd>Alt+N</kbd></button>
+      <button id="rag-shared-btn" class="rag-nav" type="button" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg><span>Shared chats</span><em></em></button>
+      <div id="rag-pins"></div>
+      <button id="rag-more-btn" class="rag-nav" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/></svg><span>More</span></button>
+      <div id="rag-more" hidden></div>
+    </nav>
+    <div id="rag-list"></div>
+    <div class="rag-side-foot">
+      <div id="rag-user"></div>
+      <div class="rag-foot-row"><span id="rag-status"></span><button id="rag-logout" type="button">Sign out</button></div>
+    </div>
+  </aside>
+  <div id="rag-scrim"></div>
+  <main id="rag-main">
+    <header id="rag-top">
+      <button id="rag-toggle" type="button" aria-label="Toggle sidebar">&#9776;</button>
+      <div id="rag-title">Partner Directory Assistant</div>
+    </header>
+    <div id="rag-msgs"></div>
+    <div id="rag-composer-wrap">
+      <form id="rag-form">
+        <textarea id="rag-q" rows="1" maxlength="500" placeholder="Ask about Partner Directory..."></textarea>
+        <button id="rag-mic" type="button" aria-label="Speak your question" title="Speak your question" hidden><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button id="rag-send" type="submit" aria-label="Send" title="Send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </form>
+      <div id="rag-rec" role="group" aria-label="Recording" hidden>
+        <canvas id="rag-wave" height="28"></canvas>
+        <span id="rag-rec-note" role="status"></span>
+        <button id="rag-rec-stop" type="button" aria-label="Stop recording and show the text" title="Stop and show the text"><span class="rag-square"></span></button>
+        <button id="rag-rec-send" type="button" aria-label="Send" title="Stop first, check the text, then send" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </div>
+      <div class="rag-hint">Answers come from live ERP data and AI. Please verify important figures.</div>
+    </div>
+  </main>
+  <dialog id="rag-report" aria-label="Full report">
+    <div class="rag-mem-head"><b id="rag-report-title">Full report</b><button id="rag-report-close" type="button" aria-label="Close">&times;</button></div>
+    <div id="rag-report-body" class="rag-content"></div>
+  </dialog>
+  <dialog id="rag-voicefail" class="rag-pop" aria-label="Voice is not working">
+    <b>Voice is not working right now</b>
+    <p id="rag-voicefail-text"></p>
+    <div class="rag-pop-foot"><button type="button" class="rag-primary rag-cancel">OK, I will type</button></div>
+  </dialog>
+  <dialog id="rag-pedit" class="rag-pop" aria-label="Edit prompt">
+    <b>Edit prompt</b>
+    <textarea id="rag-pedit-q" rows="6" maxlength="500"></textarea>
+    <div class="rag-pop-foot"><button type="button" class="rag-cancel">Cancel</button><button type="button" id="rag-pedit-send" class="rag-primary">Send</button></div>
+  </dialog>
+  <dialog id="rag-share" class="rag-pop" aria-label="Share with admin">
+    <b>Share with admin</b>
+    <p id="rag-share-text"></p>
+    <label><input type="radio" name="rag-share-kind" value="prompt"> This prompt only</label>
+    <label><input type="radio" name="rag-share-kind" value="chat"> The entire chat, with its reports</label>
+    <div id="rag-share-note" role="status"></div>
+    <div class="rag-pop-foot"><button type="button" class="rag-cancel">Cancel</button><button type="button" id="rag-share-send" class="rag-primary">Share</button></div>
+  </dialog>
+  <dialog id="rag-shared" class="rag-pop" aria-label="Shared with me">
+    <b>Shared with me</b>
+    <div id="rag-shared-list"></div>
+    <div class="rag-pop-foot"><button type="button" class="rag-cancel">Close</button></div>
+  </dialog>
+  <dialog id="rag-custom" class="rag-pop" aria-label="Customize sidebar">
+    <b>Customize sidebar</b>
+    <p>Ticked items stay in the sidebar, the rest are under More. Drag to change the order.</p>
+    <div id="rag-custom-list"></div>
+    <div class="rag-pop-foot"><button type="button" class="rag-primary rag-cancel">Done</button></div>
+  </dialog>
+  <dialog id="rag-saved" class="rag-pop" aria-label="Saved prompts">
+    <b>Saved prompts</b>
+    <p>Press the bookmark under any of your prompts to keep it here. Click one to ask it again.</p>
+    <div id="rag-saved-list"></div>
+    <div class="rag-pop-foot"><button type="button" class="rag-cancel">Close</button></div>
+  </dialog>
+  <dialog id="rag-sched" class="rag-pop" aria-label="Scheduled reports">
+    <div class="rag-sched-head"><h2>Scheduled reports</h2><button type="button" class="rag-cancel" aria-label="Close">&times;</button></div>
+    <div class="rag-sched-bar">
+      <button type="button" class="rag-tab" data-tab="yours">Yours</button><button type="button" class="rag-tab" data-tab="templates">Templates</button>
+      <input id="rag-sched-find" type="search" placeholder="Search" aria-label="Search scheduled reports" autocomplete="off">
+      <select id="rag-sched-sort" aria-label="Sort"><option value="next">Next run first</option><option value="name">Name A to Z</option></select>
+      <button type="button" id="rag-sched-new" class="rag-sched-add">New report</button>
+    </div>
+    <form id="rag-sched-form" hidden>
+      <p id="rag-sched-from"></p>
+      <textarea id="rag-sched-q" rows="3" maxlength="500" placeholder="e.g. calls made today by account manager" aria-label="Question for the report"></textarea>
+      <input id="rag-sched-name" maxlength="60" placeholder="Name (optional)" aria-label="Name" autocomplete="off">
+      <div class="rag-sched-when">
+        <select id="rag-sched-every" aria-label="How often"><option value="daily">Every day</option><option value="weekdays">US weekdays (Mon to Fri)</option><option value="weekly">Once a week</option></select>
+        <select id="rag-sched-day" aria-label="Day of the week"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select>
+        <input id="rag-sched-at" type="time" required aria-label="Time">
+        <button type="button" id="rag-sched-back">Back</button>
+        <button type="submit" class="rag-sched-add">Schedule</button>
+      </div>
+      <small>The time is your computer's time. Words such as today or this week follow US Central time. The ERP runs it, emails it to you and keeps it as a chat, even when your computer is off. It can arrive a few minutes after the time.</small>
+    </form>
+    <div id="rag-sched-note" role="status"></div>
+    <div id="rag-sched-list"></div>
+    <div id="rag-sched-templates"></div>
+  </dialog>
+  <dialog id="rag-ask" aria-label="Choose one">
+    <div class="rag-mem-head"><b id="rag-ask-q"></b><button id="rag-ask-close" type="button" aria-label="Close">&times;</button></div>
+    <div id="rag-ask-body"></div>
+  </dialog>
+  <dialog id="rag-edit" aria-label="Edit report">
+    <div class="rag-mem-head"><b>Edit report</b><button id="rag-edit-close" type="button" aria-label="Close">&times;</button></div>
+    <p class="rag-edit-note">Arrange, sort or remove columns, add fields and filters, then press Apply.</p>
+    <div id="rag-edit-body"></div>
+    <div class="rag-edit-add">
+      <label for="rag-edit-q">Add a field</label>
+      <input id="rag-edit-q" type="text" autocomplete="off" maxlength="60" placeholder="Search a field, e.g. referred by, city, phone, list price">
+      <div id="rag-edit-sug"></div>
+    </div>
+    <div class="rag-edit-foot"><button id="rag-edit-reset" type="button">Reset changes</button><span id="rag-edit-count"></span><button id="rag-edit-cancel" type="button">Cancel</button><button id="rag-edit-apply" type="button">Apply</button></div>
+  </dialog>
+  <div id="rag-mem">
+    <div class="rag-mem-card">
+      <div class="rag-mem-head"><b>Memory</b><button id="rag-mem-close" type="button" aria-label="Close">&times;</button></div>
+      <p>Things I remember about how you like to work. They apply in <b>all your chats</b>. Tell me in chat, for example
+        &ldquo;always add @example.com to names&rdquo;, or add one here.</p>
+      <div id="rag-mem-list"></div>
+      <form id="rag-mem-form"><input id="rag-mem-in" maxlength="300" placeholder="Add something to remember..." autocomplete="off"><button type="submit">Add</button></form>
+      <button id="rag-mem-clear" type="button">Clear all</button>
+    </div>
+  </div>
+  <div id="rag-login">
+    <form id="rag-login-form" autocomplete="on">
+      <div class="rag-logo">AI</div>
+      <h2>Sign in</h2>
+      <p>Use your ERP username and password.</p>
+      <input id="rag-lu" name="username" type="text" autocomplete="username" placeholder="Email or username" required>
+      <input id="rag-lp" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+      <div id="rag-lerr" role="alert"></div>
+      <button id="rag-lbtn" type="submit">Sign in</button>
+    </form>
+  </div>
+</div>

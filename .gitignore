@@ -1,0 +1,15 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.bak
+# real data: in data/ only the invented *.sample.json files may be committed
+backup/
+chroma_db/
+data/*.db
+data/*.log
+data/*.json
+!data/*.sample.json
+tests/results/
+*.log
+__pycache__/
