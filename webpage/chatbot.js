@@ -26,6 +26,23 @@
     });
   }
 
+  // ---------- theme: light, dark or the computer's own; kept in this browser, so the sign-in screen has it too
+  var THEMES = {light: "☀ Light", dark: "☾ Dark", system: "◐ System"};
+  var theme = THEMES[load("rag_theme")] ? load("rag_theme") : "light";
+  var systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+  function paintTheme() {
+    root.classList.toggle("dark", theme === "dark" || (theme === "system" && systemDark.matches));
+    $("rag-theme").textContent = THEMES[theme];
+    $("rag-theme").title = "Theme: " + theme + " (click to change)";
+  }
+  $("rag-theme").addEventListener("click", function () {
+    var all = Object.keys(THEMES);
+    theme = all[(all.indexOf(theme) + 1) % all.length];
+    store("rag_theme", theme); paintTheme();
+  });
+  systemDark.addEventListener("change", paintTheme);
+  paintTheme();
+
   // ---------- rendering helpers
   function md(text) { // minimal safe markdown: **bold**, "- " bullets, paragraphs (escaped first)
     var out = [], inList = false;

@@ -279,3 +279,21 @@ table.xl .xl-b button.on{background:#fff;color:#1f3a52}
 .rag-tpl small{display:flex;align-items:center;gap:6px;margin-top:3px;color:var(--muted)}
 .rag-tpl small svg{width:13px;height:13px}
 @media(max-width:700px){#rag-sched-templates{grid-template-columns:1fr}#rag-sched-find{margin-left:0}}
+/* theme button and dark theme */
+#rag-theme{flex:none;margin-left:auto;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:400;cursor:pointer}
+#rag-root.dark{--bg:#212121;--side:#171717;--line:#3a3a3a;--text:#ececec;--muted:#a3a3a3;--user:#303030;--hover:#2f2f2f;--card:#2a2a2a;--head:#303642;color-scheme:dark}
+#rag-root.dark h2,#rag-root.dark th{color:var(--text)}
+#rag-root.dark dialog,#rag-root.dark .rag-mem-card,#rag-root.dark #rag-more{background:var(--side);color:var(--text)}
+#rag-root.dark input,#rag-root.dark textarea,#rag-root.dark select{background:var(--card);color:var(--text);border-color:var(--line)}
+#rag-root.dark #rag-q{background:transparent}
+#rag-root.dark :is(#rag-form,#rag-rec,#rag-rec-stop,.rag-chip,.rag-opt,.rag-full,.rag-actions button,.rag-sug,.rag-ask-open,.rag-sched-item button,.rag-shared-item button,.xl-back,#rag-sched-back,table.xl .xl-add,table.xl .xl-add button){background:var(--card);border-color:var(--line)}
+#rag-root.dark :is(.rag-pop-foot button:not(.rag-primary),.rag-edit-foot button:not(#rag-edit-apply)){background:var(--card);color:var(--text);border-color:var(--line)}
+#rag-root.dark :is(.rag-item:hover,.rag-item.active,.rag-brand button:hover,.rag-nav:hover,.rag-chip:hover,.rag-full:hover,.rag-opt:hover,.rag-sug:hover,.rag-actions button:hover,.rag-tpl:hover,.rag-uacts button:hover,#rag-mic:hover,.rag-custom-item:hover,.rag-item-actions button:hover,.rag-chip2 button:hover){background:var(--hover)}
+#rag-root.dark .rag-content th,#rag-root.dark .rag-content table.pivot tr.gtrow td{background:var(--head)}
+#rag-root.dark .rag-content td{border-bottom-color:var(--line)}
+#rag-root.dark .rag-content tbody tr:hover,#rag-root.dark .rag-content td.merge,#rag-root.dark .rag-content table.pivot .gt{background:var(--card)}
+#rag-root.dark :is(.rag-sec-title,.rag-kind,table.xl .xl-n,table.xl .xl-m,#rag-edit .rag-edit-foot){background:var(--card)}
+#rag-root.dark .rag-opt:has(input:checked),#rag-root.dark .rag-chip2{background:#143b31;border-color:var(--accent)}
+#rag-root.dark .xl-sec,#rag-root.dark .xl-back:hover{color:#9cc3e6}
+#rag-root.dark :is(#rag-send,#rag-lbtn,#rag-mem-form button,.rag-sched-add,.rag-pop-foot .rag-primary,#rag-rec-send){background:var(--text);color:#171717}
+#rag-root.dark #rag-send .rag-square{background:#171717}
