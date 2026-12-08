@@ -7,6 +7,70 @@ summary. Follow-up messages ("only last week", "also add the city") change the s
 Built against a Frappe-based ERP, with one main record type, its child tables and a lookup table. The domain in this
 repository (a "Partner Directory" with quotes and calls), its names and its sample data in `data/` are **invented**. The sample files are `data/*.sample.json`; your own `data/*.json` files are never committed.
 
+<p align="center"><img src="docs/neural.svg" width="900" alt="Animated network: a question passes through understanding, schema search, SQL writing and a safety check to become an answer"></p>
+
+**Jump to:** [Journey of a question](#journey-of-a-question) · [Architecture](#architecture) ·
+[Safety](#8-safety) · [Voice input](#10-voice-input-whisper) · [Run the tests](#run-the-tests) · [Use it with your ERP](#run-it-against-your-own-erp)
+
+## Journey of a question
+
+<p align="center"><img src="docs/journey.svg" width="900" alt="Animated pipeline: router, state, search, SQL writer, guard, run, totals, answer"></p>
+
+### Follow one question
+
+Click each step. The example and its figures are made up.
+
+<details>
+<summary><b>You type:</b> "calls made today by account manager"</summary>
+
+Type it, or speak it with the microphone (see [Voice input](#10-voice-input-whisper)). The page sends the message and the
+chat id to the backend, which checks who is signed in.
+</details>
+
+<details>
+<summary><b>The router</b> reads what you want</summary>
+
+```
+DATA: {"subject": "calls", "date": "today", "group_by": ["account manager"]}
+```
+</details>
+
+<details>
+<summary><b>Search</b> picks the parts of the schema that matter</summary>
+
+The call log table, its date, caller and outcome columns, and the business rule that says what counts as a call.
+No records are read at this stage.
+</details>
+
+<details>
+<summary><b>The SQL writer</b> proposes a query and the <b>guard</b> checks it</summary>
+
+```sql
+SELECT m.modified_by1, COUNT(*) AS total_calls
+FROM `tabCall Status Partner Directory Mod Tracker` m
+WHERE m.modified_date = '2026-01-15'
+GROUP BY m.modified_by1
+```
+
+If the guard says no, the reason goes back to the model and it tries again, up to 3 attempts.
+</details>
+
+<details>
+<summary><b>You get</b> a table, with totals added by code</summary>
+
+| Account manager | Total calls |
+|---|---|
+| alex@example.com | 12 |
+| dana@example.com | 9 |
+| **Grand Total** | **21** |
+</details>
+
+<details>
+<summary><b>You reply:</b> "only last week"</summary>
+
+Code keeps the subject and the grouping and changes just the dates. The same report comes back for the new period.
+</details>
+
 ## Run the tests
 
 ```
@@ -37,21 +101,89 @@ SQL, not from the model's memory.
 
 ## Architecture
 
+GitHub lets you zoom and drag these diagrams with the buttons at their corner.
+
+```mermaid
+flowchart LR
+    U([You]) --> UI[Chat page]
+    UI -->|question| API[FastAPI backend]
+    API <-->|route, write SQL, summarise| LLM{{LLM proxy}}
+    API -->|find schema| IDX[(ChromaDB<br/>schema index)]
+    API -->|checked SELECT| SS[ERP server script<br/>checks again]
+    SS --> DB[(ERP database)]
+    API -->|save chat| STORE[(Chat store)]
+    API -->|table + summary| UI
+
+    subgraph Offline [Built ahead of time]
+        META[ERP field definitions] --> ING[ingest.py] --> IDX
+    end
 ```
-Browser (chat UI inside the ERP, or served by the backend)
-  |  POST /ask {question, conversation_id}
-  v
-FastAPI backend
-  1. Router LLM       what kind of message is it, and what does it change?
-  2. State merge      code (not the model) decides the report's filters, dates and grouping
-  3. Retrieval        vector search + keyword search -> fusion -> cross-encoder re-ranking
-  4. SQL generation   LLM, with retries that feed the rejection reason back
-  5. SQL guard        parse to a syntax tree and allow-list everything
-  6. Execution        server-side script in the ERP re-checks and runs it as the user
-  7. Post-processing  totals, column order/hiding, summary text
-  v
-Table + summary + "Showing: ..." line listing the filters that were applied
+
+The backend never sends records to the search index: the index only knows the **shape** of your data.
+
+<details>
+<summary><b>Step by step, with the messages between the parts</b></summary>
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant B as Backend
+    participant L as LLM
+    participant S as Schema search
+    participant E as ERP
+    U->>B: question
+    B->>L: What kind of message is this?
+    L-->>B: DATA + only what changed
+    B->>B: merge with the chat's filters
+    alt a name fits several values
+        B-->>U: Which one do you mean?
+    else clear enough
+        B->>S: which tables and columns?
+        S-->>B: best schema chunks + business rules
+        loop up to 3 attempts
+            B->>L: write one SELECT
+            L-->>B: SQL
+            B->>B: guard and rule checks
+        end
+        B->>E: run it as this user
+        E-->>B: rows
+        B->>L: summarise
+        L-->>B: short text
+        B-->>U: table, summary, filters applied
+    end
 ```
+
+If nothing changed since the last report, the saved query is reused and the SQL-writing step is skipped.
+</details>
+
+<details>
+<summary><b>How the schema search narrows things down</b></summary>
+
+```mermaid
+flowchart TD
+    Q[Question] --> V[Meaning search<br/>30 nearest chunks]
+    Q --> K[Keyword search<br/>BM25]
+    V --> F[Reciprocal rank fusion]
+    K --> F
+    F --> R[Cross-encoder re-ranking<br/>a small neural network]
+    R --> T[Best 12 within a size budget]
+    T --> P[Prompt for the SQL writer]
+    A[Overview + all business rules] --> P
+```
+</details>
+
+<details>
+<summary><b>How scheduled reports run</b></summary>
+
+```mermaid
+flowchart LR
+    C[You schedule a report] --> Q[(Checked query saved<br/>in the ERP)]
+    T((ERP cron<br/>every 5 minutes)) --> Q
+    Q --> G[Check the query again] --> X[Run it]
+    X --> H[Save as a chat]
+    X --> M[Email you]
+```
+</details>
 
 ## 1. Ingestion and chunking
 
@@ -169,10 +301,23 @@ Error Log, which ERP administrators can read. Use a key with a small budget that
 - Chat history with automatic titles, rename, delete, pin, search and a link per chat.
 - Stop button while a question is being answered; edit, copy, save or share any earlier question with the admin.
 
-## 10. Voice input
+## 10. Voice input (Whisper)
 
-The page records audio and sends it to an ERP server script, which calls a Whisper model. The text is put in the input
-box for the user to check; it is never sent by itself.
+Press the microphone and ask out loud. Speech is turned into text by a **Whisper** model.
+
+```mermaid
+flowchart LR
+    M([You speak]) --> R[Browser records<br/>the audio]
+    R --> S[ERP server script<br/>holds the AI key]
+    S --> W{{Whisper on the<br/>AI proxy}}
+    W --> T[Text appears in<br/>the input box]
+    T --> C{You check it,<br/>then send}
+```
+
+- The browser records with its built-in `MediaRecorder`; no extra library or app is needed.
+- Whisper is given a short list of the report words used here, so they are heard correctly.
+- The script stores no audio. The text is never sent by itself.
+- The microphone appears only on the chat page inside the ERP.
 
 ## 11. Where chats are stored
 
@@ -206,4 +351,4 @@ at run time.
 ## Stack
 
 Python, FastAPI, ChromaDB, sqlglot, sentence-transformers, NumPy, SQLite, plain JavaScript, a LiteLLM proxy
-(`gpt-oss-120b` for text, `qwen3-embedding` for vectors), Frappe server scripts.
+(`gpt-oss-120b` for text, `qwen3-embedding` for vectors, Whisper for speech), Frappe server scripts.
