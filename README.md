@@ -336,7 +336,7 @@ at run time.
 
 ## 13. Testing
 
-- 162 unit tests: SQL guard, server-side scripts, totals, state merging, retrieval, parsing of model replies, retries,
+- 179 unit tests: SQL guard, server-side scripts, totals, state merging, retrieval, parsing of model replies, retries,
   scheduled reports.
 
 ## 14. Known limitations
