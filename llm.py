@@ -11,6 +11,10 @@ class Busy(RuntimeError):
     """The proxy is over its rate limit."""
 
 
+class Unavailable(RuntimeError):
+    """The AI service did not answer."""
+
+
 def cloud_chat(messages, temperature=0.2, max_wait=60):
     """The model's reply. Waits and retries when the proxy is busy."""
     err, waited = "", 0
@@ -35,4 +39,4 @@ def cloud_chat(messages, temperature=0.2, max_wait=60):
         except Exception as e:
             err = str(e)[:120]
             time.sleep(2)
-    raise RuntimeError(err or "the AI proxy did not answer")
+    raise Unavailable(err or "the AI proxy did not answer")

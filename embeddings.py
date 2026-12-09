@@ -2,6 +2,7 @@ import numpy as np
 import requests
 import auth
 import config
+import llm
 
 QUERY_TASK = "Given a web search query, retrieve relevant passages that answer the query"   # the model makers' line: found 43/46 test fields, ours found 41
 
@@ -19,7 +20,7 @@ def _embed(texts):
             break
         except requests.RequestException as e:
             if attempt == 2:
-                raise requests.RequestException(f"Could not get embeddings: tried 3 times and failed. Last error: {e}") from e
+                raise llm.Unavailable(f"Could not get embeddings: tried 3 times and failed. Last error: {e}") from e
     v = np.array([d["embedding"] for d in sorted(data["data"], key=lambda d: d["index"])], dtype="float32")
     v /= np.linalg.norm(v, axis=1, keepdims=True)
     return v.tolist()

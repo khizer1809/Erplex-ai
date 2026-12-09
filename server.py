@@ -97,6 +97,15 @@ def not_permitted(request: Request, error):
     return JSONResponse({"detail": "Your ERP account is not allowed to save or read chats (it needs the Report Users role)"}, 403)
 
 
+AI_DOWN = "The AI service is unavailable right now. Please try again in a few minutes."
+
+
+@app.exception_handler(llm.Unavailable)
+def ai_down(request: Request, error):
+    print("AI unavailable:", error)
+    return JSONResponse({"detail": AI_DOWN}, 503)
+
+
 @app.exception_handler(RuntimeError)
 def failed(request: Request, error):
     print("request failed:", error)
@@ -493,6 +502,11 @@ def ask(q: Q, background: BackgroundTasks, s=Depends(signed_in)):
     except llm.Busy as e:
         print("AI rate limit:", e)
         raise HTTPException(429, "The AI service has reached its per-minute limit. Please try again in a minute")
+    except llm.Unavailable as e:
+        print("AI unavailable:", e)
+        if new_chat:
+            storage.delete(cid, user)   # an unanswered first question leaves no empty chat behind
+        raise HTTPException(503, AI_DOWN)
     except sql_guard.SQLRejected as e:
         if stopped():
             return {"stopped": True}
