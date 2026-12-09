@@ -114,6 +114,19 @@ def check_business_rules(question, sql):
                     "when quotes are counted by date, use only c.quote_requested_date / c.quote_received_date: remove the c.status "
                     "condition ('quote accepted' means quote received)")
     children = [t for t in tree.find_all(exp.Table) if t.name not in (config.TABLE, "tabProject")]
+    # the child tables hold a project's ID (PROJ-...) where people expect its name
+    links = {(table, column) for table, column in sql_guard._schema()[2].get("tabProject", []) if table != config.TABLE}
+    aliases = {t.alias_or_name: t.name for t in tree.find_all(exp.Table)}
+    only = next(iter(aliases.values())) if len(aliases) == 1 else None
+    wanted = re.sub(r"\b(?:not|instead of)\b[\w ']{0,20}?\bids?\b", " ", q)   # "names, not the project ids" asks for no ID
+    if not re.search(r"\b(?:project|site)[ _-]*ids?\b", wanted):
+        for item in tree.expressions:
+            for c in item.find_all(exp.Column):
+                inside = c.find_ancestor(exp.AggFunc)   # COUNT of the IDs is a number; a list of them still shows IDs
+                if (aliases.get(c.table, only), c.name) in links and (inside is None or isinstance(inside, exp.GroupConcat)):
+                    raise sql_guard.SQLRejected(
+                        f"{c.name} is only the project's ID: JOIN `tabProject` pr ON pr.name = {c.table or 'c'}.{c.name} and "
+                        "select pr.project_name instead (group by pr.project_name too)")
     if len(children) > 1 and any(not isinstance(a.this, exp.Distinct) for a in tree.find_all(exp.Count, exp.Sum, exp.Avg)):
         raise sql_guard.SQLRejected(
             "this query joins two child tables, which repeats rows: count each thing once with COUNT(DISTINCT <alias>.name) "
@@ -218,7 +231,8 @@ def write_answer(question, rows, pivot=False):
         return cloud_chat([{"role": "system", "content": "You are a concise business data analyst."},
                           {"role": "user", "content": prompt}])
     except Exception as e:
-        return f"(Summary unavailable: {e})"
+        print("summary failed:", e)   # the error holds server addresses: for the log, not for the page
+        return "(Summary unavailable: the AI service did not answer.)"
 
 
 # ---------------------------------------------------------------- intent routing
@@ -328,10 +342,7 @@ def route(question, history, last_result, memories=None, summary="", state=None,
         if h.get("role") in ("user", "assistant") and h.get("content"):
             msgs.append({"role": h["role"], "content": str(h["content"])[:600]})
     msgs.append({"role": "user", "content": question})
-    try:
-        out = cloud_chat(msgs, temperature=0)
-    except Exception:
-        return "DATA", question
+    out = cloud_chat(msgs, temperature=0)   # no AI: fail here. Guessing "data" would answer "Hi" with the last report
     if not out.strip():   # empty router reply -> treat as a normal data request
         return "DATA", question
     if not (_LABEL.match(out) or _BURIED.search(out) or _bare_json(out)):   # no label we can use: ask once more
@@ -513,7 +524,8 @@ def ask_sections(text, original, notes, erp=None, state=None, tables_wanted=None
             "\n\n" + STYLE + " Say how many rows each table has and that they are shown below. Never write a table, "
             "and do not work out percentages or other figures of your own."}])
     except Exception as e:
-        answer = f"(Summary unavailable: {e})"
+        print("summary failed:", e)
+        answer = "(Summary unavailable: the AI service did not answer.)"
     return {"question": original, "intent": "data", "rows": [], "sections": sections, "sql": sql, "answer": answer}
 
 
@@ -536,6 +548,9 @@ _DATA_REQUEST = re.compile(r"^\W*(?:(?:hey|hi|please|can you|could you)\W+)*(?:h
 
 
 _REPORT_CHANGE = re.compile(r"\b(?:percent(?:age)?|ratio|rate|share|average|avg|total|breakdown|split|count)\b|%", re.I)
+# "change the quote status to Selected instead" is about the report's filter, not a request to edit the records
+_FILTER_CHANGE = re.compile(r"^\W*(?:now\s+)?change the (?:quote status|contact status|call outcome|qualified|lead source|segment|city)"
+                            r"(?: filter)? to\b.*\binstead\b", re.I)
 _EXPLAIN = re.compile(r"\b(?:why|explain|what does|what do|meaning|mean|how come|tell me about|summari[sz]e)\b", re.I)
 
 
@@ -641,11 +656,14 @@ def ask(question, history=None, last_result=None, memories=None, summary="", erp
     if conversation.reset_only(question):   # "forget the logic, I will give new condition": clear it and wait, do not run a query
         return {"question": question, "intent": "chat", "rows": [], "state": conversation.reset(state),
                 "answer": "Okay, I've cleared the earlier conditions. What would you like to see?"}
+    named = conversation.same_report_with_names(state, question)
+    if named:   # only the IDs need to become names: never left to the router, which may call it small talk or a new report
+        return _run(named, question, "DATA", notes, erp, state, tables=(state or {}).get("sections"))
     intent, text = route(question, history, last_result, memories, summary, state)
     if intent == "CHAT" and text.lstrip().startswith("{") and conversation.parse_changes(text):
         intent = "DATA"
-    elif intent == "CHAT" and (_DATA_REQUEST.search(question) or ((state or {}).get("turns") and _REPORT_CHANGE.search(question)
-                                                                   and not _EXPLAIN.search(question))):   # "how many Discussed leads ...": a data question, never small talk
+    elif intent == "CHAT" and (_DATA_REQUEST.search(question) or ((state or {}).get("turns") and (
+            _FILTER_CHANGE.search(question) or _REPORT_CHANGE.search(question) and not _EXPLAIN.search(question)))):   # "how many Discussed leads ...": a data question, never small talk
         intent, text = "DATA", "{}"
     if conversation.needless_question(intent, text, question, state):   # there is enough context to answer: do not ask
         intent, text = route(question, history, last_result, memories, summary, state, no_ask=True)

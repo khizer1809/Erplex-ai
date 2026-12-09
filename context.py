@@ -27,7 +27,8 @@ DIMENSIONS = {"account manager": ("manager", "account", "caller", "person", "who
 GROUP_COLUMNS = {"account manager": {"account_manager", "modified_by1"}, "city": {"city"},
                  "status": {"status", "contact_status", "new_value", "call_status", "quote_analysis_status"},
                  "segment": {"type_of_main_segment1", "type_of_segment", "segment", "deals_in_segment_child_table", "type_of_main_segment"},
-                 "lead source": {"lead_source"}, "referred by": {"referred_by"}}
+                 "lead source": {"lead_source"}, "referred by": {"referred_by"}, "qualified": {"qualified"},
+                 "site name": {"project_name", "site_name"}}
 
 _PERIOD = r"today|day before yesterday|yesterday|this week|last week|this month|last month|this year|last year|last \d+ days?"
 _CLEAR_DATE = re.compile(r"\ball[ -]?time\b|\ball dates\b|\bany date\b|\btill date\b|\bsince the beginning\b|"
@@ -42,14 +43,34 @@ _NOT_PERIOD = re.compile(r"\b(?:do ?n[o'’]?t|not|never|without|instead of|remo
 _OVERALL = re.compile(r"\bover[ -]?all\b(?!\s+(?:onboarding\s+)?(?:scor|rating|rank))", re.I)
 # "overall" is not here: it changes the date only, never the filters or the grouping
 _REMOVAL_WORDS = re.compile(r"\b(all|any|every|remove|clear|without|drop|ignore|entire|total|regardless|ever|no|not|forget|delete|undo|skip)\b", re.I)
+_NO_IN_A_VALUE = re.compile(r"\bno response\b|\bqualified\s+(?:to\s+)?no\b|\bnumber not in service\b", re.I)
 _TAKING_OUT = re.compile(r"\b(remove|drop|forget|delete|undo|skip|ignore|clear|without|get rid of|take (?:it |that |this )?(?:off|out)|no longer)\b", re.I)
 _CALL_WORDS = {"call", "calls", "called", "dial", "dials", "dialed", "dialled"}
 # filters whose real values are a short fixed list: what the user typed is matched to the stored name
 CLOSED_LISTS = {"referral type": "p.referral_type", "lead source": "p.lead_source"}
 # "get me a report ..." starts a new report: the filters of the earlier one do not belong to it
-_FRESH_REPORT = re.compile(r"^\W*(?:(?:hey|hi|hello|ok|okay|just|simply|please|kindly|can you|could you|would you|will you)\b[\s,]*)*"
-                           r"(?:get|give|show|make|create|build|prepare|pull|generate)\s+(?:me\s+|us\s+)?"
-                           r"(?:a|an|one|another)\s+(?:new\s+|fresh\s+|different\s+)?report\b", re.I)
+_FRESH_REPORT = re.compile(r"^\W*(?:(?:hey|hi|hello|ok|okay|now|so|then|next|just|simply|please|kindly|can you|could you|would you|will you|"
+                           r"forget (?:that|this|it))\b[\s,]*)*"
+                           r"(?:(?:i (?:want|need)|get|give|show|make|create|build|prepare|pull|generate|start)\s+(?:me\s+|us\s+)?)"
+                           r"(?:a|an|one|another)\s+(?:(?:new|fresh|different)\s+)?report\b", re.I)
+# "now I want count of quotes by segment": a whole question of its own, unless it points back at what is on screen
+_FULL_QUESTION = re.compile(r"^\W*(?:(?:ok|okay|now|so|then|next|please)\b[\s,]*)*(?:(?:i (?:want|need)|give me|show me|get me)\s+(?:the |a )?)?"
+                            r"(?:count|number|total) of (?:leads|organi[sz]ations|quotes|calls|suppliers|companies|partners|records)\b[^,]*?\bby\b", re.I)
+_POINTS_BACK = re.compile(r"\b(?:same|these|those|them|too|also|again|instead|above)\b", re.I)
+_FORGET_THAT = re.compile(r"^\W*(?:(?:ok|okay|now)\W+)?forget (?:that|this|it)\b\W*", re.I)
+# "count of leads by contact status and segment": the words after "by", when every one of them is a known grouping
+_BY_LIST = re.compile(r"\b(?:count|number|total) of [a-z]+(?: [a-z]+)? by (.+?)(?=[,.:?;]|$|\s+(?:last|this)\s+(?:week|month|year)\b|"
+                      r"\s+(?:today|yesterday|for|in|where|with|only|excluding)\b)", re.I)
+_GROUP_NAMES = {"segment": "segment", "type of main segment": "segment", "city": "city", "lead source": "lead source",
+                "account manager": "account manager", "manager": "account manager", "caller": "account manager",
+                "status": "status", "contact status": "status", "quote status": "status", "outcome": "status", "call outcome": "status",
+                "qualified": "qualified", "site name": "site name", "referred by": "referred by"}
+_ONE_MORE = re.compile(r"\b(?:add|also group by|break it down by)\s+(qualified|site name)\b(?!\s+(?:yes|no|leads?)\b)", re.I)
+_UNGROUP = re.compile(r"\b(?:remove|drop)\s+(?:the\s+)?([a-z ]+?)\s+grouping\b", re.I)
+_VALUE_CUE = r"\b(?:only|include|add|also|exclude|excluding|filter to|show only)\s+(?:include\s+)?"
+# "qualified" asked for as a column, which is not the same as asking for the qualified ones only
+_QUALIFIED_AS_COLUMN = re.compile(r"\b(?:by(?:\s+[a-z]+){0,3}?\s+and|by|add|include)\s+qualified\b(?!\s+(?:yes|no|only|leads?|organi|suppliers?|"
+                                  r"compan|partners?|records?|contacts?))|\bqualified\s+(?:column|to the report|too)\b", re.I)
 _ADD_WORDS = re.compile(r"\b(add|also|include|plus|along with|as well|in addition|too)\b", re.I)
 _REPLACE_WORDS = re.compile(r"\b(instead|only|just|rather|replace|change|switch)\b", re.I)
 _CLEAR_GROUP = re.compile(r"\b(no|without|remove( the)?|drop( the)?) group(ing)?\b|\b(just|only) the total\b|\btotal only\b", re.I)
@@ -449,14 +470,73 @@ def _grouped_by(message):
     return found[:3]
 
 
+# "i need the site name": the report is fine, only the IDs in it should be names
+_NAME_NOT_ID = re.compile(r"\W*(?:(?:no|but|please|pls|i|we|can|could|you|give|show|me|need|want|add|the|with|only|just|their|its)\b\W*)*"
+                          r"(?:sites?|projects?)(?:'s)?[ _]names?(?:\W+(?:not|instead of)\b\W*(?:the\W+)?(?:(?:site|project)\W+)?ids?)?"
+                          r"(?:\W+(?:please|pls))?\W*", re.I)
+_PROJECT_IN_SQL = re.compile(r"site_name|project__name|tabProject|`project", re.I)
+
+
+def same_report_with_names(state, message):
+    """The state for the same report with project names, or None if the message asks for more than that."""
+    turns = (state or {}).get("turns")
+    if not turns or not _NAME_NOT_ID.fullmatch(message.strip()) or not _PROJECT_IN_SQL.search(turns[-1].get("sql") or ""):
+        return None
+    s = copy.deepcopy(state)
+    limit = re.search(r"LIMIT (\d+)\s*$", turns[-1]["sql"])
+    note = ("show each site's NAME (pr.project_name), not its ID; otherwise keep exactly the same columns, figures and order"
+            + (f", LIMIT {limit.group(1)}" if limit else ""))
+    s["show"] = "; ".join(x for x in (s["show"].split("; show each site's NAME")[0], note) if x)
+    s["keep_columns"] = bool(s.get("columns"))
+    return s
+
+
+def said_filters(message):
+    """Filters the user spells out ("qualified no", "lead source Google", "only Voicemail calls"). Read from the words,
+    so that they are remembered even when the router leaves them out or writes them wrongly."""
+    found = {}
+    yes_no = {v.lower() for v in re.findall(r"\b(?:only|filter to|excluding|exclude|where|change the)\s+qualified\s+(?:is\s+|to\s+|=\s*)?"
+                                           r"(yes|no)\b(?!\.|\s+(?:count|column))", message, re.I)}
+    if len(yes_no) == 1 and not _VALUES_WORDS.search(message):
+        found["qualified"] = [yes_no.pop().capitalize()]
+    sources = [str(v) for v, _ in grounding.values("p.lead_source")]
+    named = [v for v in sources if re.search(r"\blead source\s+(?:to\s+|is\s+)?" + re.escape(v) + r"\b", message, re.I)]
+    if named:
+        found["lead source"] = named
+    status = [v for v in CONTACT_STATUSES + QUOTE_STATUSES if re.search(
+        r"\b(?:contact status|quote status|call outcome)\s+(?:filter\s+)?(?:to\s+|is\s+)?" + re.escape(v) + r"\b", message, re.I)]
+    for noun, allowed in (("calls", CONTACT_STATUSES), ("quotes", QUOTE_STATUSES)):
+        either = "|".join(re.escape(v) for v in allowed)
+        if re.search(_VALUE_CUE + r"(?:" + either + r")\s+" + noun + r"\b", message, re.I):
+            status += [v for v in allowed if re.search(r"\b" + re.escape(v) + r"\s+" + noun + r"\b", message, re.I)]
+    if status:
+        found["status"] = list(dict.fromkeys(status))
+    return found
+
+
+def listed_groups(message):
+    """The groupings of "count of ... by A and B", or [] when any part of it is something else."""
+    m = _BY_LIST.search(message)
+    parts = [" ".join(x.lower().split()) for x in re.split(r"\band\b", m.group(1))] if m else []
+    return list(dict.fromkeys(_GROUP_NAMES[p] for p in parts))[:3] if parts and all(p in _GROUP_NAMES for p in parts) else []
+
+
 def merge(state, changes, message):
     """The new state after the user's latest message. `changes` is what the router thinks the message changes."""
+    named = same_report_with_names(state, message)
+    if named:
+        return named
     s = copy.deepcopy(state) if state else new_state()
     changes = changes or {}
     message = fix_date_typos(message)
-    if _RESET.search(message) or _FRESH_REPORT.search(message):
+    if _RESET.search(message) or _FRESH_REPORT.search(message) or (
+            _FULL_QUESTION.search(message) and not _POINTS_BACK.search(message)):
         s = reset(s)
-    removing = bool(_REMOVAL_WORDS.search(message))
+        message = _FORGET_THAT.sub("", message) or message   # "forget that, ..." is not a request to take a filter out
+    ungroup = _UNGROUP.search(message)
+    ungrouped = _GROUP_NAMES.get(" ".join(ungroup.group(1).lower().split())) if ungroup else None
+    grouped_before = list(s["group_by"])
+    removing = bool(_REMOVAL_WORDS.search(_NO_IN_A_VALUE.sub(" ", message)))
     remove = {dimension_of(x) if str(x).lower() not in ("date", "group_by", "show", "metrics") else str(x).lower()
               for x in _list(changes.get("remove"))} if removing else set()
 
@@ -479,6 +559,10 @@ def merge(state, changes, message):
         if subject not in DATED_SUBJECTS:
             s["date"] = None
     s["subject"] = subject or s["subject"]
+    if switched:
+        s.pop("company_status", None)
+    if _CONTACT_STATUS.search(message):
+        s["company_status"] = True
     said_terms = f"{message} {team_terms(message)}"
     if _list(changes.get("metrics")) and (switched or not s["metrics"] or _mentions(said_terms, [w[:5] for m in _list(changes["metrics"])
                                                                                              for w in _words(m)])):
@@ -503,6 +587,19 @@ def merge(state, changes, message):
         added = [d for d in DIMENSIONS if d not in ("date", "status") and d not in s["group_by"]
                  and _mentions(message[plus.end():], DIMENSIONS[d])]
         s["group_by"] = (s["group_by"] + added)[:3]
+    s["group_by"] = listed_groups(message) or s["group_by"]
+    one_more = _ONE_MORE.search(message)
+    if one_more and s["group_by"] and one_more.group(1).lower() not in s["group_by"]:
+        s["group_by"] = (s["group_by"] + [one_more.group(1).lower()])[:3]
+    values = said_filters(message)
+    if values and not _GROUPING_WORDS.search(message):   # "also include Cleaning segment": one more value, not a grouping
+        s["group_by"] = [g for g in s["group_by"] if g in grouped_before or g not in values]
+        added = [d for d in added if d in s["group_by"]]
+    if not _GROUPING_WORDS.search(message) and _named_values(message, "p.type_of_main_segment1") and "segment" not in grouped_before:
+        s["group_by"] = [g for g in s["group_by"] if g != "segment"]
+        added = [d for d in added if d != "segment"]
+    if ungrouped:
+        s["group_by"] = [g for g in grouped_before if g != ungrouped]
     if re.search(r"diversif", message, re.I):   # "contact status diversified": the statuses are columns, not a grouping of the rows
         s["group_by"] = [g for g in s["group_by"] if g != "status"]
     if "group_by" in remove or _CLEAR_GROUP.search(message):
@@ -548,7 +645,7 @@ def merge(state, changes, message):
         who = _referrers(message)
         if who:
             s["filters"]["referred by"] = ", ".join(who)
-    if _TAKING_OUT.search(message):   # "forget the qualified one", "remove the city filter", "remove Lakeside"
+    if _TAKING_OUT.search(message) and not ungroup:   # "forget the qualified one", "remove the city filter", "remove Lakeside"
         for name, value in list(s["filters"].items()):
             for word in {w for w in _words(name) + _words(value) if len(w) > 3 and w != "filter"}:
                 if re.search(_TAKING_OUT.pattern + r"[ ,]+(?:[a-z]+[ ,]+){0,3}?" + re.escape(word) + r"\b", message, re.I):
@@ -580,16 +677,32 @@ def merge(state, changes, message):
                 s["filters"][name] = _signed(s["filters"].get(name, ""), ", ".join(real), message)
                 break
     if "qualified" not in touched and not removing and _QUALIFIED_LEADS.search(message) and not _NOT_QUALIFIED.search(message) \
-            and not _VALUES_WORDS.search(message):
+            and not _VALUES_WORDS.search(message) and not _QUALIFIED_AS_COLUMN.search(message):   # "by qualified and lead source"
         s["filters"]["qualified"] = "Yes"   # "list qualified cleaning leads": it stays for the follow-ups
+    elif _QUALIFIED_AS_COLUMN.search(message) and "qualified" in touched and "qualified" not in said_filters(message):
+        was = (state or {}).get("filters", {}).get("qualified")
+        s["filters"].pop("qualified", None)
+        if was and "qualified" in grouped_before + list((state or {}).get("filters", {})):
+            s["filters"]["qualified"] = was
+    if not _TAKING_OUT.search(message):
+        for name, said in said_filters(message).items():
+            old_value = (state or {}).get("filters", {}).get(name, "") if name in s["filters"] else ""
+            if old_value and _ADD_WORDS.search(message) and not _REPLACE_WORDS.search(message) and not old_value.startswith("not "):
+                said = list(dict.fromkeys(old_value.split(", ") + said))
+            s["filters"][name] = _signed(s["filters"].get(name, ""), ", ".join(said), message)[:120]
+    for name in list(s["filters"]):   # the router's own "requested: yes" beside status Requested says the same thing, wrongly
+        if "status" in s["filters"] and name.lower() in {v.lower() for v in QUOTE_STATUSES + CONTACT_STATUSES}:
+            del s["filters"][name]
     for name in set(s["filters"]) & set(CLOSED_LISTS):
         value = s["filters"][name]
         sign = "not " if value.lower().startswith("not ") else ""
         s["filters"][name] = sign + ", ".join(real_value(name, part) or part for part in value[len(sign):].split(", "))
     if "status" in s["filters"]:   # "received quote", "never called" are not statuses of the lead: only real ones stay
-        kept = real_statuses(s["filters"]["status"], s["subject"])
+        value = s["filters"]["status"]
+        sign = "not " if value.lower().startswith("not ") else ""
+        kept = real_statuses(value[len(sign):], s["subject"])
         if kept:
-            s["filters"]["status"] = kept
+            s["filters"]["status"] = sign + kept
         else:
             del s["filters"]["status"]
 
@@ -599,6 +712,13 @@ def merge(state, changes, message):
             s["show"] = show
     if "show" in remove:
         s["show"] = ""
+
+    if _VALUES_WORDS.search(message) and re.search(r"\bqualified\b", message, re.I):
+        s["group_by"] = [g for g in s["group_by"] if g != "qualified"]
+        s["filters"].pop("qualified", None)
+        if not s["group_by"] and "segment" in s["filters"]:   # the rows are the segment asked about: Segment | Total | Yes | No
+            s["group_by"] = ["segment"]
+        s["show"] = "; ".join(x for x in (s["show"].replace(QUALIFIED_COLUMNS, "").strip("; "), QUALIFIED_COLUMNS) if x)
 
     said_date = date_in_message(message)
     router_date = changes.get("date") if _DATE_WORDS.search(message) else None
@@ -687,6 +807,7 @@ VALUES_AS_COLUMNS = (
     "SUM(c.status = 'Received'). Keep the fields in the order the user named them.\n")
 
 
+QUALIFIED_COLUMNS = "qualified yes / no as columns"   # kept in the state, so that Edit report does not lose them
 STATUS_COLUMNS = "contact status as columns"
 QUOTE_COLUMNS = "quote status as columns"
 _ADDING = re.compile(r"\b(?:add|also|include)\b([^.?!]*)", re.I)
@@ -733,6 +854,8 @@ def sql_instructions(state, message):
                "LIKE 'Revised%'. With a date, count only quotes whose quote_requested_date or quote_received_date is in it. Count every "
                "other figure with COUNT(DISTINCT CASE WHEN ... THEN m.name / p.name END), never SUM, as the quote join repeats rows.\n"
                if QUOTE_COLUMNS in state["show"] else "")
+            + (f"- STATUS: a status or outcome in this report is {_OWN_STATUS[state['subject']]}, never p.contact_status.\n"
+               if uses_company_status(state, message) else "")
             + _field_lines(state)
             + ("- KEEP THE SAME COLUMNS as the report before, with the same names and in the same order: "
                + ", ".join(f"`{c}`" for c in state["sql_columns"]) + ". Only the rows change (the filters). Do not drop or rename a column.\n"
@@ -767,9 +890,11 @@ def sql_instructions(state, message):
             + ("- MONTH WISE / PER MONTH / MONTHLY: group by the month of the date column, "
                "DATE_FORMAT(<date column>, '%Y-%m') AS `Month`, one row per month (not per day).\n"
                if re.search(r"month[ -]?wise|per month|by month|monthly|each month", message, re.I) else "")
-            + ("- SITE NAME = c.site_name in `tabQuote Record` (the site / project a quote is for); group or list by it, "
-               "not by organization.\n" if re.search(r"sites?[ ]+names?", message, re.I) else "")
-            + (VALUES_AS_COLUMNS if _VALUES_WORDS.search(message) else "")
+            + ("- SITE NAME = the name of the project a quote is for: JOIN `tabProject` pr ON pr.name = c.site_name "
+               "(c = `tabQuote Record`) and show pr.project_name; c.site_name itself is only an ID. Group or list by the "
+               "name, and by organization only if the user asks for organization names too.\n"
+               if re.search(r"sites?[ ]+names?", message, re.I) else "")
+            + (VALUES_AS_COLUMNS if _VALUES_WORDS.search(message) or QUALIFIED_COLUMNS in state["show"] else "")
             + ("- Each entry of \"filters\" must appear as a condition.\n" if state["filters"] else "")
             + ("- The user wants a LIST: one row per record with its name and the details asked for. Do not combine records "
                "into one row (no GROUP_CONCAT) and do not total them.\n" if wants_listing(message) else "")
@@ -855,6 +980,20 @@ def excluded_filters(state, message):
     return out
 
 
+_OWN_STATUS = {"calls": "the outcome of EACH CALL (m.new_value)", "quotes": "the status of EACH QUOTE (c.status)"}
+
+
+_CONTACT_STATUS = re.compile(r"contact[ _-]?status", re.I)
+
+
+def uses_company_status(state, message):
+    """True when a status in a calls / quotes report must be the call's outcome / the quote's status: nobody asked for
+    "contact status"."""
+    return (state.get("subject") in ("calls", "quotes") and ("status" in state["filters"] or "status" in state["group_by"])
+            and not state.get("company_status") and not _CONTACT_STATUS.search(message)
+            and not any(f["column"] == "contact_status" for f in state.get("fields") or []))
+
+
 def check_sql(state, sql, grouping=True, message=""):
     """Raises SQLRejected if the query does not apply the state (the message goes back to the model for another try)."""
     tree = sqlglot.parse_one(sql, read="mysql")
@@ -864,8 +1003,13 @@ def check_sql(state, sql, grouping=True, message=""):
     if STATUS_COLUMNS in show:
         if "`discussed`" not in low:
             raise sql_guard.SQLRejected("the contact status columns are missing: add `Discussed`, `NR & VM`, `NIS`, `Other`")
+        if not any(isinstance(item.unalias(), exp.Count) and not item.find(exp.Case, exp.If) for item in tree.expressions):
+            raise sql_guard.SQLRejected("the total column is missing: keep COUNT(*) (or COUNT(DISTINCT ...)) before the status columns")
         if state["subject"] == "calls" and "contact_status" in low:
             raise sql_guard.SQLRejected("in a calls report the statuses are the outcome of each call: use m.new_value, not contact_status")
+    if uses_company_status(state, message) and "contact_status" in low:
+        raise sql_guard.SQLRejected(f"in a {state['subject']} report \"status\" means {_OWN_STATUS[state['subject']]}: filter and group "
+                                    "by that, never p.contact_status")
     if QUOTE_COLUMNS in show and "tabquote record" not in low:
         raise sql_guard.SQLRejected("the quote status columns are missing: LEFT JOIN `tabQuote Record` and count by c.status")
     literals = {x.this.lower() for x in tree.find_all(exp.Literal) if x.is_string}
@@ -885,7 +1029,8 @@ def check_sql(state, sql, grouping=True, message=""):
         raise sql_guard.SQLRejected("the main table's `status` is not the contact status: use p.contact_status "
                                     "(a quote's status is c.status of the quote table)")
     if re.search(r"sites?[ ]+names?", message, re.I) and "site_name" not in low:
-        raise sql_guard.SQLRejected("a site name is the column site_name of `tabQuote Record` (c.site_name)")
+        raise sql_guard.SQLRejected("a site name comes from the quote: JOIN `tabProject` pr ON pr.name = c.site_name "
+                                    "(c = `tabQuote Record`) and select pr.project_name")
     if not wanted and dates and not _OWN_DATE.search(message):
         raise sql_guard.SQLRejected(f"the user wants all dates: remove the date condition(s) {sorted(dates)}")
     if wanted:
@@ -934,6 +1079,11 @@ def check_sql(state, sql, grouping=True, message=""):
         blank = {"ytd", "yet", "blank", "empty", "none", "unassigned", "specified", "yes", "no", "1", "0"}
         if words and not set(words) & blank and not any(w in text for w in words):
             raise sql_guard.SQLRejected(f"the filter {name} = {value!r} is missing from the query")
+        if name in ("city", "segment", "lead source") and ", " in value:
+            body = value[4:] if value.lower().startswith("not ") else value
+            lost = [part for part in body.split(", ") if _words(part) and _words(part)[0] not in text]
+            if lost:
+                raise sql_guard.SQLRejected(f"the filter {name} = {value!r}: {', '.join(lost)} is missing from the query")
     if re.search(r"\bhow many\b", message, re.I) and re.search(r"\b(?:more|fewer|less|greater|at least|at most|exactly|over|under)\b[^.]{0,12}\b\d+", message, re.I) \
             and tree.args.get("group") and tree.args.get("having") and not state["group_by"] and not list(tree.find_all(exp.Window)):
         raise sql_guard.SQLRejected("\"how many\" asks for ONE number: keep GROUP BY ... HAVING and return SELECT COUNT(*) OVER () "

@@ -393,6 +393,16 @@ class RateLimit(unittest.TestCase):
             self.call([self.LIMITED] * 40, max_wait=13)
         self.assertEqual(self.slept, [5.0, 5.0])
 
+    def test_a_dead_service_is_reported_not_guessed_around(self):
+        with mock.patch.object(llm.requests, "post", side_effect=OSError("ssl")), mock.patch.object(llm.time, "sleep"), \
+                mock.patch.object(config, "LLM_VIA_ERP", False), self.assertRaises(llm.Unavailable):
+            llm.cloud_chat([])
+        down = llm.Unavailable("500 for url: https://secret.example/api")
+        with mock.patch.object(rag, "cloud_chat", side_effect=down):
+            with self.assertRaises(llm.Unavailable):   # "Hi" must not be treated as a request for the last report
+                rag.route("Hi", [], {})
+            self.assertNotIn("http", rag.write_answer("calls", [{"calls": 1}]))
+
     def test_a_busy_service_is_reported_not_hidden(self):
         with mock.patch.object(rag, "cloud_chat", side_effect=llm.Busy("429")), self.assertRaises(llm.Busy):
             rag.sql_llm([])
@@ -956,6 +966,160 @@ class ExcelSheets(unittest.TestCase):
         self.assertEqual((cells[1][0].value, cells[1][0].data_type, cells[1][1].value), ("=1+1 <A&B>", "s", 5))
 
 
+@unittest.skipUnless(shutil.which("node"), "node is needed to run the page's code")
+class ReportFilters(unittest.TestCase):
+    def test_a_filtered_report_adds_its_total_up_again(self):
+        js = pathlib.Path(__file__).parent.parent.joinpath("webpage", "chatbot.js").read_text(encoding="utf8")
+        code = js[js.index("  // ---------- report filters"):js.index("  // ---------- end filters")]
+        rows = [{"name": "a", "calls": 2, "share %": 40, "city": "X"}, {"name": "b", "calls": 3, "share %": 60, "city": None},
+                {"name": "Grand Total", "calls": 5, "share %": None, "city": None}]
+        script = code + ("var r = " + json.dumps(rows) + ";process.stdout.write(JSON.stringify(["
+                         "filterRows(r, {name: {b: true}}, null), filterRows(r, {}, {col: 'city', dir: -1}),"
+                         "filterRows(r, {city: {'': true}}, null).length, filterRows(r, {name: {zz: true}}, null)]))")
+        out = subprocess.run(["node", "-"], input=script.encode(), capture_output=True, check=True).stdout
+        one, ordered, blanks, none = json.loads(out)
+        self.assertEqual(one, [rows[1], {"name": "Grand Total", "calls": 3, "share %": None, "city": None}])
+        self.assertEqual([r["name"] for r in ordered], ["a", "b", "Grand Total"])   # blanks last, the total stays last
+        self.assertEqual((blanks, none), (2, []))
+
+
+class SiteNames(unittest.TestCase):
+    JOIN = f"FROM `{M}` p JOIN `{QUOTE}` c ON c.parent = p.name AND c.parentfield = 'quote'"
+
+    def test_a_project_id_is_never_shown_as_the_name(self):
+        raw = sql_guard.validate(f"SELECT p.company_name, c.site_name, COUNT(*) {self.JOIN} GROUP BY 1, 2")
+        with self.assertRaisesRegex(sql_guard.SQLRejected, "project's ID"):
+            rag.check_business_rules("most quotes by site", raw)
+        rag.check_business_rules("quotes with the project id", raw)
+        with self.assertRaises(sql_guard.SQLRejected):
+            rag.check_business_rules("site names instead of the project ids", raw)
+        rag.check_business_rules("how many properties", sql_guard.validate(f"SELECT COUNT(DISTINCT c.site_name) {self.JOIN}"))
+        rag.check_business_rules("most quotes by site", sql_guard.validate(
+            f"SELECT pr.project_name, COUNT(*) {self.JOIN} JOIN `tabProject` pr ON pr.name = c.site_name GROUP BY 1"))
+
+    def test_asking_for_the_name_keeps_the_report(self):
+        state = {**conversation.new_state(), "subject": "quotes", "metrics": ["quotes"],
+                 "group_by": ["partner name", "site name"], "show": "top 5",
+                 "turns": [{"sql": f"SELECT c.site_name, COUNT(*) {self.JOIN} GROUP BY 1 LIMIT 5", "result": ""}]}
+        router = {"subject": "properties", "metrics": ["properties"]}
+        for message in ("i need the site name", "Show project names instead of the IDs"):
+            new = conversation.merge(state, router, message)
+            self.assertEqual((new["subject"], new["metrics"], new["group_by"]), ("quotes", ["quotes"], state["group_by"]), message)
+            self.assertIn("top 5", new["show"])
+            self.assertIn("LIMIT 5", new["show"])
+        with mock.patch.object(rag, "route") as router_call, mock.patch.object(rag, "_run", return_value="report") as run:
+            self.assertEqual(rag.ask("i need the site name", state=state), "report")
+        router_call.assert_not_called()
+        self.assertEqual(run.call_args.args[0]["metrics"], ["quotes"])
+        self.assertIsNone(conversation.same_report_with_names(state, "list all site names in Lakeside"))
+        self.assertIsNone(conversation.same_report_with_names(conversation.new_state(), "i need the site name"))
+
+
+class StressTestFixes(unittest.TestCase):
+    """Faults found by tests/results/stress: filters and groupings forgotten, or the wrong column used."""
+
+    def say(self, state, message, **changes):
+        return conversation.merge(state, changes, message)
+
+    def test_spelled_out_filters_are_remembered_without_the_router(self):
+        s = self.say(None, "count of leads by city, only lead source Google, only qualified no", subject="organizations")
+        self.assertEqual(s["filters"], {"qualified": "No", "lead source": "Google"})
+        s = self.say(s, "also include lead source Website")
+        self.assertEqual(s["filters"]["lead source"], "Google, Website")
+        s = self.say(s, "only qualified no", filters={"qualified": "yes"})
+        self.assertEqual(s["filters"]["qualified"], "No")
+        s = self.say(None, "count of quotes by segment, only received quotes", subject="quotes")
+        s = self.say(s, "add selected quotes too")
+        self.assertEqual(s["filters"]["status"], "Received, Selected")
+
+    def test_qualified_as_a_column_is_not_a_filter(self):
+        for message in ("count of leads by qualified and lead source", "count of leads by city and qualified"):
+            s = self.say(None, message, subject="organizations", filters={"qualified": "yes"})
+            self.assertNotIn("qualified", s["filters"], message)
+        s = self.say(s, "add qualified to the report", filters={"qualified": "yes"})
+        self.assertNotIn("qualified", s["filters"])
+
+    def test_by_qualified_and_lead_source_is_not_qualified_leads(self):
+        s = self.say(None, "count of leads by qualified and lead source", subject="organizations")
+        self.assertEqual((s["filters"], s["group_by"]), ({}, ["qualified", "lead source"]))
+        state = {**conversation.new_state(), "subject": "quotes", "filters": {"status": "Selected"}}
+        with self.assertRaises(sql_guard.SQLRejected):
+            conversation.check_sql(state, "SELECT COUNT(*) FROM `tabPartner Directory` p WHERE p.contact_status = 'Selected'")
+
+    def test_contact_status_of_an_earlier_report_does_not_carry_over(self):
+        first = self.say(None, "count of leads by city, only contact status Discussed", subject="organizations")
+        first = conversation.add_turn(first, "only contact status Discussed", "q", "SELECT 1", [])
+        second = self.say(first, "count of calls by city this month, only Voicemail calls", subject="calls")
+        self.assertTrue(conversation.uses_company_status(second, "only Voicemail calls"))
+        asked = self.say(None, "count of calls by contact status", subject="calls")
+        self.assertFalse(conversation.uses_company_status(asked, "make it last month"))
+
+    def test_qualified_yes_or_no_is_two_columns(self):
+        for router in ({"group_by": ["qualified"], "filters": {"segment": "Printing"}}, {"filters": {"segment": "Printing", "qualified": "yes"}}):
+            s = self.say(None, "report where type of main segment is printing and qualified yes or no count", subject="organizations", **router)
+            self.assertEqual((s["group_by"], s["filters"].get("qualified")), (["segment"], None), router)
+            self.assertIn(conversation.QUALIFIED_COLUMNS, s["show"])
+        # still there when the user only edits the report
+        edited = conversation.apply_edit(s, {"group_by": [], "fields": [], "filters": ["segment"]})
+        self.assertIn("as columns", conversation.sql_instructions(edited, "Edited the report"))
+
+    def test_a_status_is_not_also_a_filter_of_its_own(self):
+        s = self.say(None, "count of quotes by segment, only requested quotes", subject="quotes", filters={"requested": "yes"})
+        self.assertEqual(s["filters"], {"status": "Requested"})
+
+    def test_the_no_in_a_value_removes_nothing(self):
+        s = self.say(None, "count of calls by city this year, only Cleaning segment, only No Response calls", subject="calls")
+        self.assertEqual(s["filters"], {"segment": "Cleaning", "status": "No Response"})
+        s = self.say(None, "count of leads by city, only Riverton, only qualified no", subject="organizations")
+        self.assertEqual(s["filters"], {"city": "Riverton", "qualified": "No"})
+        s = self.say(s, "now exclude contact status Discussed")
+        self.assertEqual(s["filters"]["status"], "not Discussed")
+        s = self.say(s, "add qualified to the report")
+        self.assertEqual(s["group_by"], ["city", "qualified"])
+
+    def test_every_value_of_a_filter_is_in_the_query(self):
+        state = {**conversation.new_state(), "filters": {"segment": "Security Systems, Cleaning"}}
+        with self.assertRaises(sql_guard.SQLRejected):
+            conversation.check_sql(state, "SELECT COUNT(*) FROM `tabPartner Directory` p WHERE p.type_of_main_segment1 = 'Cleaning'")
+
+    def test_status_columns_keep_the_total(self):
+        state = {**conversation.new_state(), "show": conversation.STATUS_COLUMNS}
+        sql = "SELECT p.city, {}SUM(p.contact_status = 'Discussed') AS `Discussed` FROM `tabPartner Directory` p GROUP BY p.city"
+        with self.assertRaises(sql_guard.SQLRejected):
+            conversation.check_sql(state, sql.format(""))
+        conversation.check_sql(state, sql.format("COUNT(*) AS `Total`, "))
+
+    def test_groupings_come_from_the_words(self):
+        s = self.say(None, "count of calls by segment and outcome this month", subject="calls")
+        self.assertEqual(s["group_by"], ["segment", "status"])
+        s = self.say(s, "remove the segment grouping", group_by=["segment"])
+        self.assertEqual(s["group_by"], ["status"])
+        s = self.say({**conversation.new_state(), "subject": "organizations", "group_by": ["city"]},
+                     "also include Cleaning segment", group_by=["segment"])
+        self.assertEqual(s["group_by"], ["city"])
+
+    def test_a_different_report_starts_clean(self):
+        first = self.say(None, "count of calls by city last week, only Lakeside", subject="calls")
+        for message in ("now give me a different report: count of quotes by segment", "forget that, I want a new report: count of quotes by segment",
+                        "start a new report, count of quotes by segment", "now I want count of quotes by segment", "count of quotes by segment"):
+            s = self.say(first, message, subject="quotes")
+            self.assertEqual((s["filters"], s["date"], s["group_by"]), ({}, None, ["segment"]), message)
+        self.assertEqual(self.say(first, "count of those calls by segment too")["filters"], {"city": "Lakeside"})
+
+    def test_a_call_outcome_is_not_the_company_status(self):
+        state = {**conversation.new_state(), "subject": "calls", "filters": {"status": "Discussed"}}
+        sql = ("SELECT COUNT(*) FROM `tabPartner Directory` p JOIN `tabCall Status Partner Directory Mod Tracker` m "
+               "ON m.parent = p.name WHERE {} = 'Discussed'")
+        with self.assertRaises(sql_guard.SQLRejected):
+            conversation.check_sql(state, sql.format("p.contact_status"), message="only Discussed calls")
+        conversation.check_sql(state, sql.format("m.new_value"), message="only Discussed calls")
+        conversation.check_sql(state, sql.format("p.contact_status"), message="calls to leads with contact status Discussed")
+
+    def test_a_list_of_project_ids_is_refused(self):
+        with self.assertRaises(sql_guard.SQLRejected):
+            rag.check_business_rules("quotes by status", "SELECT c.status, GROUP_CONCAT(DISTINCT c.site_name) FROM `tabQuote Record` c GROUP BY 1")
+
+
 class EditSeparateTables(unittest.TestCase):
     TEMPLATE = f"SELECT p.company_name, p.city FROM `{M}` p WHERE p.type_of_main_segment1 = '__SPLIT__'"
 
@@ -1296,6 +1460,11 @@ class StopButton(unittest.TestCase):
                     out = server.ask(server.Q(question="q", request_id="r1"), mock.Mock(), user)
                 self.assertEqual((out, storage.list_conversations("u"), server._running), ({"stopped": True}, [], {}))
                 self.assertEqual(server.stop(server.Stop(request_id="r1"), user), {"stopped": False})
+                with mock.patch.object(server.rag, "ask", side_effect=llm.Unavailable("ssl")), \
+                        mock.patch.object(server, "limited", return_value=False), self.assertRaises(server.HTTPException) as down:
+                    server.ask(server.Q(question="Hi"), mock.Mock(), user)
+                self.assertEqual((down.exception.status_code, down.exception.detail), (503, server.AI_DOWN))
+                self.assertEqual(storage.list_conversations("u"), [])   # no empty chat is left behind
             finally:
                 storage.DB_PATH = old
 
