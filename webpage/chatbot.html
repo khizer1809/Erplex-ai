@@ -40,7 +40,9 @@
   </main>
   <dialog id="rag-report" aria-label="Full report">
     <div class="rag-mem-head"><b id="rag-report-title">Full report</b><button id="rag-report-close" type="button" aria-label="Close">&times;</button></div>
+    <div class="rag-fbar"><span id="rag-report-count" role="status"></span><button id="rag-report-clear" type="button" hidden>Clear all filters</button><button id="rag-report-dl" type="button" hidden>Download filtered report</button></div>
     <div id="rag-report-body" class="rag-content"></div>
+    <div id="rag-fmenu" role="dialog" aria-label="Filter column" hidden></div>
   </dialog>
   <dialog id="rag-voicefail" class="rag-pop" aria-label="Voice is not working">
     <b>Voice is not working right now</b>

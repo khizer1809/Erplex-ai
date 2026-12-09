@@ -280,7 +280,8 @@ table.xl .xl-b button.on{background:#fff;color:#1f3a52}
 .rag-tpl small svg{width:13px;height:13px}
 @media(max-width:700px){#rag-sched-templates{grid-template-columns:1fr}#rag-sched-find{margin-left:0}}
 /* theme button and dark theme */
-#rag-theme{flex:none;margin-left:auto;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:400;cursor:pointer}
+#rag-theme{flex:none;margin-left:auto;padding:7px 16px;border:2px solid var(--text);border-radius:999px;background:var(--user);color:var(--text);font:inherit;font-size:15px;font-weight:700;line-height:1.3;cursor:pointer}
+#rag-theme:hover{background:var(--text);color:var(--bg)}
 #rag-root.dark{--bg:#212121;--side:#171717;--line:#3a3a3a;--text:#ececec;--muted:#a3a3a3;--user:#303030;--hover:#2f2f2f;--card:#2a2a2a;--head:#303642;color-scheme:dark}
 #rag-root.dark h2,#rag-root.dark th{color:var(--text)}
 #rag-root.dark dialog,#rag-root.dark .rag-mem-card,#rag-root.dark #rag-more{background:var(--side);color:var(--text)}
@@ -297,3 +298,24 @@ table.xl .xl-b button.on{background:#fff;color:#1f3a52}
 #rag-root.dark .xl-sec,#rag-root.dark .xl-back:hover{color:#9cc3e6}
 #rag-root.dark :is(#rag-send,#rag-lbtn,#rag-mem-form button,.rag-sched-add,.rag-pop-foot .rag-primary,#rag-rec-send){background:var(--text);color:#171717}
 #rag-root.dark #rag-send .rag-square{background:#171717}
+/* filters in the full report window */
+#rag-report .rag-twrap{max-height:calc(92vh - 150px);min-height:min(360px,60vh)}
+.rag-fbar{display:flex;align-items:center;gap:10px;margin:6px 0 10px;font-size:12px;color:var(--muted)}
+.rag-fbar span{margin-right:auto}
+.rag-fbar button{padding:7px 14px;border:1px solid var(--line);background:none;border-radius:9px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;color:var(--text)}
+#rag-report-dl{background:var(--accent);border-color:var(--accent);color:#fff}
+.rag-fbar button[hidden],#rag-fmenu[hidden],.rag-fvals label[hidden]{display:none}
+.rag-funnel{display:inline-flex;vertical-align:middle;margin-left:6px;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--muted);cursor:pointer}
+.rag-funnel svg{width:12px;height:12px}
+.rag-funnel.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#rag-fmenu{position:fixed;z-index:3;display:flex;flex-direction:column;gap:2px;width:260px;max-height:calc(100vh - 16px);padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:13px}
+#rag-fmenu>button{padding:7px 10px;border:0;background:none;border-radius:7px;text-align:left;cursor:pointer;font:inherit;color:var(--text)}
+#rag-fmenu>button:hover:not(:disabled){background:var(--user)}
+#rag-fmenu>button:disabled{opacity:.45;cursor:default}
+#rag-fmenu input[type=search]{width:100%;margin:4px 0;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.rag-fvals{overflow:auto;min-height:60px;max-height:220px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.rag-fvals label{display:flex;align-items:center;gap:8px;margin:0;padding:3px 0;font-weight:400;cursor:pointer}
+.rag-ffoot{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.rag-ffoot button{padding:6px 18px;border:1px solid var(--line);background:none;border-radius:8px;cursor:pointer;font:inherit;color:var(--text)}
+.rag-ffoot .ok{background:var(--accent);border-color:var(--accent);color:#fff}
+.rag-ffoot .ok:disabled{opacity:.45;cursor:default}

@@ -61,7 +61,7 @@
     if (typeof v === "number") return {t: v.toLocaleString("en-US"), num: true};
     return {t: String(v), num: false};
   }
-  function table(rows, full, title) {
+  function table(rows, full, title, flat) {
     if (!rows || !rows.length) return "<div class='rag-empty'>No matching records.</div>";
     var cols = Object.keys(rows[0]);
     // report with totals: the last row is "Grand Total" (added by the backend), usually with a "Grand Total" column too
@@ -72,16 +72,16 @@
       var top = "", sub = "";
       for (var h = 0; h < cols.length; ) {
         var cut = cols[h].indexOf(SEP);
-        if (cut < 0) { top += "<th rowspan='2'" + (h === gt ? " class='gt'" : "") + ">" + esc(label(cols[h])) + "</th>"; h++; continue; }
+        if (cut < 0) { top += "<th data-c='" + h + "' rowspan='2'" + (h === gt ? " class='gt'" : "") + ">" + esc(label(cols[h])) + "</th>"; h++; continue; }
         var g = cols[h].slice(0, cut), e = h;
-        while (e < cols.length && cols[e].indexOf(SEP) > 0 && cols[e].slice(0, cols[e].indexOf(SEP)) === g) { sub += "<th>" + esc(cols[e].slice(cols[e].indexOf(SEP) + SEP.length)) + "</th>"; e++; }
+        while (e < cols.length && cols[e].indexOf(SEP) > 0 && cols[e].slice(0, cols[e].indexOf(SEP)) === g) { sub += "<th data-c='" + e + "'>" + esc(cols[e].slice(cols[e].indexOf(SEP) + SEP.length)) + "</th>"; e++; }
         top += "<th class='hgroup' colspan='" + (e - h) + "'>" + esc(g) + "</th>"; h = e;
       }
       head = top + "</tr><tr>" + sub;
-    } else head = cols.map(function (c, i) { return "<th" + (i === gt ? " class='gt'" : "") + ">" + esc(label(c)) + "</th>"; }).join("");
+    } else head = cols.map(function (c, i) { return "<th data-c='" + i + "'" + (i === gt ? " class='gt'" : "") + ">" + esc(label(c)) + "</th>"; }).join("");
     var nd = 0; // the name columns come first; the first number column ends them
     while (nd < cols.length - 1 && typeof rows[0][cols[nd]] !== "number" && cols[nd] !== "Grand Total") nd++;
-    if (!pivot && nd === cols.length - 1 && typeof rows[0][cols[nd]] !== "number") nd = 0; // a plain list is not merged
+    if (flat || (!pivot && nd === cols.length - 1 && typeof rows[0][cols[nd]] !== "number")) nd = 0; // a plain list or a filtered report is not merged
     var span = []; // "merge and center": the same name on consecutive rows becomes one centered cell (span[col][row] = rows it covers, 0 = covered)
     function tr(r, isTotal, n) {
       var first = !isTotal && span[0] && span[0][n] > 1, cls = isTotal ? " class='gtrow'" : first ? " class='gstart'" : "";
@@ -110,7 +110,7 @@
     if (cut) body += "<tr class='rag-more'><td colspan='" + cols.length + "'>&hellip;</td></tr>";
     if (pivot) body += tr(rows[count], true); // the total always covers every row, not only the ones shown
     var note = count.toLocaleString("en-US") + " row" + (count === 1 ? "" : "s") + (cut ? " (showing the first " + PREVIEW + ")" : "");
-    var more = cut ? "<button type='button' class='rag-full' data-title='" + esc(title || "") + "' data-r='" + (reports.push(rows) - 1) + "'>Show full report</button>" : "";
+    var more = !full && count > 1 ? "<button type='button' class='rag-full' data-title='" + esc(title || "") + "' data-r='" + (reports.push(rows) - 1) + "'>" + (cut ? "Show full report" : "Show report") + "</button>" : "";
     return "<div class='rag-tcap'>" + note + "</div><div class='rag-twrap'><table" + (pivot ? " class='pivot'" : "") + "><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table></div>" + more;
   }
 
@@ -220,6 +220,27 @@
     return zip(files.concat(sections.map(function (s, i) { return ["xl/worksheets/sheet" + (i + 1) + ".xml", sheetXml(s.rows || [])]; })));
   }
   // ---------- end Excel
+  // ---------- report filters (like Excel's) for the full report window
+  function fkey(v) { return v == null ? "" : String(v); }
+  function compare(a, b) { return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en", {numeric: true, sensitivity: "base"}); }
+  function isTotalled(rows) { return rows.length > 0 && rows[rows.length - 1][Object.keys(rows[0])[0]] === "Grand Total"; }
+  function passes(row, filters, skip) { return Object.keys(filters).every(function (c) { return c === skip || filters[c][fkey(row[c])] === true; }); }
+  function filterRows(rows, filters, sort) { // a Grand Total row stays last and is added up again from the rows kept
+    var total = isTotalled(rows) ? rows[rows.length - 1] : null, data = total ? rows.slice(0, -1) : rows;
+    var out = data.filter(function (r) { return passes(r, filters); });
+    if (sort) out.sort(function (a, b) {
+      var x = a[sort.col], y = b[sort.col], ex = fkey(x) === "", ey = fkey(y) === "";
+      return ex || ey ? ex - ey : compare(x, y) * sort.dir; // blanks stay last
+    });
+    if (!total || !out.length) return out;
+    var sum = {};
+    Object.keys(total).forEach(function (c) { // a column without a total (a percentage, say) stays without one
+      sum[c] = typeof total[c] !== "number" || out.length === data.length ? total[c]
+        : Math.round(out.reduce(function (n, r) { return n + (Number(r[c]) || 0); }, 0) * 1e6) / 1e6;
+    });
+    return out.concat([sum]);
+  }
+  // ---------- end filters
   function actionsHtml(rows, title) { return "<div class='rag-actions'><button type='button' class='rag-edit-btn' data-focus=''>Edit report</button><button type='button' class='rag-edit-btn' data-focus='1'>+ Add field</button><button type='button' class='rag-sched-btn'>Schedule</button>" + (rows && rows.length ? "<button type='button' class='rag-csv' data-title='" + esc(title || "") + "' data-r='" + (reports.push(rows) - 1) + "'>Download for Excel</button>" : "") + "</div>"; }
   function assistantHtml(answer, intent, rows, sections, options, editable) {
     var withOptions = options && options.length;
@@ -324,7 +345,7 @@
     if (c) send(c.textContent);
     if (f) {
       $("rag-report-title").textContent = f.getAttribute("data-title") || titleEl.textContent; // a single table is named like its chat
-      $("rag-report-body").innerHTML = table(reports[f.getAttribute("data-r")], true); dialog.showModal();
+      openReport(reports[f.getAttribute("data-r")], f.getAttribute("data-title"));
     }
   });
   askBox.addEventListener("change", function (e) { // an option was picked: now the Submit button shows
@@ -447,6 +468,84 @@
   $("rag-new").addEventListener("click", newChat);
   $("rag-toggle").addEventListener("click", function () { root.classList.toggle("side-open"); });
   $("rag-scrim").addEventListener("click", function () { root.classList.remove("side-open"); });
+
+  // ---------- full report window: a funnel on every column
+  var view = null, fmenu = $("rag-fmenu"), repBody = $("rag-report-body");
+  function closeFilter() { fmenu.hidden = true; fmenu.innerHTML = ""; }
+  function openReport(rows, title) { view = {rows: rows, title: title, filters: {}, sort: null}; renderReport(); dialog.showModal(); }
+  function renderReport() {
+    closeFilter();
+    var cols = Object.keys(view.rows[0]), all = view.rows.length - (isTotalled(view.rows) ? 1 : 0);
+    view.shown = filterRows(view.rows, view.filters, view.sort);
+    var count = view.shown.length - (isTotalled(view.shown) ? 1 : 0), filtered = Object.keys(view.filters).length > 0;
+    repBody.innerHTML = table(view.shown, true, "", filtered || !!view.sort); // merged cells would hide the values
+    var note = repBody.querySelector(".rag-tcap"); if (note) note.remove();
+    $("rag-report-count").textContent = (filtered ? count.toLocaleString("en-US") + " of " : "") + all.toLocaleString("en-US") + " row" + (all === 1 ? "" : "s");
+    Array.prototype.forEach.call(repBody.querySelectorAll("th[data-c]"), function (th) {
+      var i = th.getAttribute("data-c"), c = cols[i], on = view.filters[c] || (view.sort && view.sort.col === c), name = "Filter " + esc(label(c));
+      th.insertAdjacentHTML("beforeend", "<button type='button' class='rag-funnel" + (on ? " on" : "") + "' data-c='" + i + "' title='" + name + "' aria-label='" + name + "'>" + icon("<path d='M3 5h18l-7 8v6l-4-2v-4z'/>") + "</button>");
+    });
+    $("rag-report-clear").hidden = !(filtered || view.sort);
+    $("rag-report-dl").hidden = !(filtered || view.sort) || !view.shown.length;
+  }
+  function tickAll() { // "(Select All)" follows the values in sight; OK needs at least one of them
+    var seen = Array.prototype.filter.call(fmenu.querySelectorAll(".rag-fvals label:not(.all)"), function (l) { return !l.hidden; });
+    var ticked = seen.filter(function (l) { return l.firstChild.checked; }).length, all = fmenu.querySelector(".all input");
+    all.checked = ticked > 0 && ticked === seen.length; all.indeterminate = ticked > 0 && ticked < seen.length;
+    fmenu.querySelector(".ok").disabled = !ticked;
+  }
+  function openFilter(button) {
+    var i = button.getAttribute("data-c"), c = Object.keys(view.rows[0])[i];
+    var data = isTotalled(view.rows) ? view.rows.slice(0, -1) : view.rows, values = [], seen = Object.create(null), kept = view.filters[c];
+    data.forEach(function (r) { var k = fkey(r[c]); if (passes(r, view.filters, c) && !(k in seen)) { seen[k] = true; values.push(k === "" ? "" : r[c]); } });
+    values.sort(function (a, b) { return a === "" || b === "" ? (a === "") - (b === "") : compare(a, b); });
+    fmenu.innerHTML = "<button type='button' data-sort='1'>Sort A to Z</button><button type='button' data-sort='-1'>Sort Z to A</button>" +
+      "<button type='button' data-clear='1'" + (kept ? "" : " disabled") + ">Clear filter from \u201c" + esc(label(c)) + "\u201d</button>" +
+      "<input type='search' placeholder='Search' aria-label='Search values' autocomplete='off'>" +
+      "<div class='rag-fvals'><label class='all'><input type='checkbox'> (Select All)</label>" +
+      values.map(function (v) { return "<label><input type='checkbox'" + (!kept || kept[fkey(v)] ? " checked" : "") + "> " + esc(v === "" ? "(Blanks)" : cell(v).t) + "</label>"; }).join("") +
+      "</div><div class='rag-ffoot'><button type='button' class='ok'>OK</button><button type='button' class='cancel'>Cancel</button></div>";
+    fmenu.column = c; fmenu.keys = values.map(fkey); fmenu.kept = kept;
+    fmenu.hidden = false; tickAll();
+    var at = button.getBoundingClientRect();
+    fmenu.style.left = Math.max(8, Math.min(at.left, window.innerWidth - fmenu.offsetWidth - 8)) + "px";
+    fmenu.style.top = Math.max(8, Math.min(at.bottom + 4, window.innerHeight - fmenu.offsetHeight - 8)) + "px";
+    fmenu.querySelector("input[type=search]").focus();
+  }
+  fmenu.addEventListener("input", function (e) {
+    if (e.target.type !== "search") return;
+    var term = e.target.value.trim().toLowerCase();
+    Array.prototype.forEach.call(fmenu.querySelectorAll(".rag-fvals label:not(.all)"), function (l, n) {
+      l.hidden = term !== "" && l.textContent.toLowerCase().indexOf(term) < 0;
+      l.firstChild.checked = term !== "" ? !l.hidden : !fmenu.kept || !!fmenu.kept[fmenu.keys[n]]; // as in Excel: what the search finds is ticked
+    });
+    tickAll();
+  });
+  fmenu.addEventListener("change", function (e) {
+    if (e.target.closest(".all")) Array.prototype.forEach.call(fmenu.querySelectorAll(".rag-fvals label:not(.all)"), function (l) { if (!l.hidden) l.firstChild.checked = e.target.checked; });
+    tickAll();
+  });
+  fmenu.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.type === "search") { e.preventDefault(); fmenu.querySelector(".ok").click(); } });
+  fmenu.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    e.stopPropagation();
+    if (b.getAttribute("data-sort")) view.sort = {col: fmenu.column, dir: +b.getAttribute("data-sort")};
+    else if (b.getAttribute("data-clear")) delete view.filters[fmenu.column];
+    else if (b.className === "ok") {
+      var picked = Object.create(null), n = 0;
+      Array.prototype.forEach.call(fmenu.querySelectorAll(".rag-fvals label:not(.all)"), function (l, at) { if (!l.hidden && l.firstChild.checked) { picked[fmenu.keys[at]] = true; n++; } });
+      if (n === fmenu.keys.length) delete view.filters[fmenu.column]; else view.filters[fmenu.column] = picked;
+    } else return closeFilter();
+    renderReport();
+  });
+  dialog.addEventListener("click", function (e) {
+    var f = e.target.closest(".rag-funnel");
+    if (f) openFilter(f); else if (!fmenu.hidden && !fmenu.contains(e.target)) closeFilter();
+  });
+  dialog.addEventListener("cancel", function (e) { if (!fmenu.hidden) { e.preventDefault(); closeFilter(); } }); // Esc closes the list first
+  dialog.addEventListener("close", closeFilter);
+  $("rag-report-clear").addEventListener("click", function () { view.filters = {}; view.sort = null; renderReport(); });
+  $("rag-report-dl").addEventListener("click", function () { download(view.shown, (view.title ? view.title + "-" : "") + "filtered"); });
 
   // ---------- sending
   var sendBtn = $("rag-send"), SEND = sendBtn.innerHTML;
@@ -857,7 +956,7 @@
     $("rag-shared-btn").hidden = true; $("rag-shared-list").innerHTML = "";
     if (dialog.open) dialog.close();
     if (askBox.open) askBox.close();
-    $("rag-report-body").innerHTML = "";
+    $("rag-report-body").innerHTML = ""; view = null; closeFilter();
     convs = []; activeId = null; renderList(); showEmpty(); titleEl.textContent = "Partner Directory Assistant";
     $("rag-user").textContent = "";
     $("rag-lerr").textContent = note || "";
